@@ -38,7 +38,7 @@ The Compose file persists the SQLite database under `./data`.
 
 ## Commands
 
-- `/game add` — add a game and optional details.
+- `/game add` — add a game with an optional description, URL, and player limit.
 - `/game browse` and `/game search` — browse a paginated catalogue or search titles.
 - `/game info` — show game details and interested members.
 - `/game interested` and `/game uninterested` — change your registration.
@@ -46,7 +46,7 @@ The Compose file persists the SQLite database under `./data`.
 - `/game players` — list members interested in a game.
 - `/game remove` — remove a game you created; administrators can remove any game.
 
-Browse results and details are private to the person who opened them, with interactive game selection, paging, and interest controls. Game autocomplete is available for commands that select an existing title. Games with matching normalized titles are prevented; similar title suggestions are shown when adding.
+Browse results and details are private to the person who opened them, with interactive game selection, paging, and interest controls. Game autocomplete is available for commands that select an existing title. Games with matching normalized titles are prevented; similar title suggestions are shown when adding. Existing databases are migrated in place to add the optional URL column.
 
 ## Tests
 

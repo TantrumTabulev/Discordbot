@@ -15,6 +15,7 @@ class Game:
     id: int
     guild_id: int
     name: str
+    normalized_name: str
     description: str | None
     genre: str | None
     platform: str | None
@@ -22,6 +23,7 @@ class Game:
     created_by: int
     created_at: str
     interested_count: int = 0
+    url: str | None = None
 
 
 def _game(row: aiosqlite.Row) -> Game:
@@ -50,6 +52,7 @@ class Database:
                 guild_id INTEGER NOT NULL,
                 name TEXT NOT NULL,
                 normalized_name TEXT NOT NULL,
+                url TEXT,
                 description TEXT,
                 genre TEXT,
                 platform TEXT,
@@ -70,6 +73,12 @@ class Database:
             CREATE INDEX IF NOT EXISTS idx_interests_game ON interests(guild_id, game_id);
             CREATE INDEX IF NOT EXISTS idx_interests_user ON interests(guild_id, user_id);
         """)
+        # Existing self-hosted databases predate the optional game URL field.
+        # Add it in place so deployments keep their catalogue and interests.
+        cursor = await self.connection.execute("PRAGMA table_info(games)")
+        columns = {row["name"] for row in await cursor.fetchall()}
+        if "url" not in columns:
+            await self.connection.execute("ALTER TABLE games ADD COLUMN url TEXT")
         await self.connection.commit()
 
     async def close(self) -> None:
@@ -83,8 +92,7 @@ class Database:
         return self.connection
 
     async def add_game(self, guild_id: int, name: str, created_by: int, description: str | None = None,
-                       genre: str | None = None, platform: str | None = None,
-                       max_players: int | None = None) -> Game | None:
+                       url: str | None = None, max_players: int | None = None) -> Game | None:
         normalized = normalize_name(name)
         if not normalized:
             return None
@@ -92,9 +100,9 @@ class Database:
         db = self._db()
         try:
             cursor = await db.execute("""INSERT INTO games
-                (guild_id, name, normalized_name, description, genre, platform, max_players, created_by, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (guild_id, name.strip(), normalized, description, genre, platform, max_players, created_by, now))
+                (guild_id, name, normalized_name, url, description, max_players, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (guild_id, name.strip(), normalized, url, description, max_players, created_by, now))
             await db.commit()
         except aiosqlite.IntegrityError:
             return None

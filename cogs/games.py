@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from urllib.parse import urlparse
 
 import discord
 from discord import app_commands
@@ -19,7 +20,7 @@ def guild_id(interaction: discord.Interaction) -> int | None:
 
 
 def game_embed(game: Game, interested: bool = False) -> discord.Embed:
-    embed = discord.Embed(title=game.name, description=game.description or "No description provided.", color=discord.Color.blurple())
+    embed = discord.Embed(title=game.name, url=game.url, description=game.description or "No description provided.", color=discord.Color.blurple())
     embed.add_field(name="Genre", value=game.genre or "Not specified", inline=True)
     embed.add_field(name="Platform", value=game.platform or "Not specified", inline=True)
     embed.add_field(name="Interested players", value=str(game.interested_count), inline=True)
@@ -169,9 +170,9 @@ class Games(commands.GroupCog, group_name="game", group_description="Browse game
         return [app_commands.Choice(name=g.name[:100], value=str(g.id)) for g in games]
 
     @app_commands.command(name="add", description="Add a game to this server's catalogue")
-    @app_commands.describe(name="Game title", description="Optional short description", genre="Optional genre", platform="Optional platform", max_players="Optional player limit")
+    @app_commands.describe(name="Game title", description="Optional short description", url="Optional official or store page URL", max_players="Optional player limit")
     async def add(self, interaction: discord.Interaction, name: app_commands.Range[str, 1, 100], description: app_commands.Range[str, 1, 500] | None = None,
-                  genre: app_commands.Range[str, 1, 50] | None = None, platform: app_commands.Range[str, 1, 50] | None = None,
+                  url: app_commands.Range[str, 1, 300] | None = None,
                   max_players: app_commands.Range[int, 1, 100] | None = None):
         gid = guild_id(interaction)
         if gid is None:
@@ -181,6 +182,11 @@ class Games(commands.GroupCog, group_name="game", group_description="Browse game
         if not normalize_name(name):
             await interaction.response.send_message("Enter a game title containing letters or numbers.", ephemeral=True)
             return
+        if url:
+            parsed_url = urlparse(url)
+            if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
+                await interaction.response.send_message("The game URL must be a complete http or https link.", ephemeral=True)
+                return
         existing = await self.bot.db.find_exact(gid, name)
         if existing:
             await interaction.response.send_message(f"**{existing.name}** is already in the catalogue. Use `/game interested` to join its player list.", ephemeral=True)
@@ -190,7 +196,9 @@ class Games(commands.GroupCog, group_name="game", group_description="Browse game
             suggestion = ", ".join(f"**{g.name}**" for g in similar[:3])
             await interaction.response.send_message(f"I found a similar title: {suggestion}. Search the catalogue and register interest if it is the same game. If it is different, run `/game add` again with a more specific title.", ephemeral=True)
             return
-        game = await self.bot.db.add_game(gid, name, interaction.user.id, description, genre, platform, max_players)
+        game = await self.bot.db.add_game(
+            gid, name, interaction.user.id, description=description, url=url, max_players=max_players
+        )
         if game is None:
             await interaction.response.send_message("That title is already registered. Search the catalogue to find it.", ephemeral=True)
         else:
