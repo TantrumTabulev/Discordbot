@@ -45,7 +45,7 @@ To log new games and added game interests, set `ACTIVITY_LOG_CHANNEL_ID` and `AC
 ## Commands
 
 - `/game add` — add a game with an optional description and URL.
-- `/game browse` and `/game search` — browse a paginated catalogue or search titles.
+- `/game browse` and `/game search` — view the catalogue in one list or search titles.
 - `/game info` — show game details and interested members.
 - `/game interested` and `/game uninterested` — change your registration.
 - `/game interests` — list your registered games.
@@ -57,7 +57,7 @@ To log new games and added game interests, set `ACTIVITY_LOG_CHANNEL_ID` and `AC
 - `/lan nominate` — reopen nomination management for an event you attend.
 - `/help` — explain the game registry and LAN workflows.
 
-Browse results and details are private to the person who opened them, with interactive game selection, paging, interest controls, and a multi-select bulk interest view. Bulk selections are paginated because Discord select menus support up to 25 games each. Game autocomplete is available for commands that select an existing title. Games with matching normalized titles are prevented; similar title suggestions are shown when adding. Existing databases are migrated in place to add the optional URL column and LAN planning tables.
+Browse results and details are private to the person who opened them. Browse shows the catalogue as one list, and game details include a **Back to list** button. Discord select menus allow at most 25 choices, so the browse picker offers the first 25 titles; use search or game autocomplete for other titles. Bulk interest selection is paginated to cover the full catalogue. Supplied game URLs are included as plain links in the detail message so Discord can show its native preview where supported. Existing databases are migrated in place to add the optional URL column and LAN planning tables.
 
 ## Tests
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -32,14 +34,20 @@ def event_details_embed(event: LanEvent, attendees: list[int], nominations: list
         value="\n".join(f"<@{user_id}>" for user_id in attendees[:20]) or "No one has registered yet.",
         inline=False,
     )
-    nomination_lines = [f"**{game.name}** — <@{user_id}>" for user_id, game in nominations[:10]]
+    games_by_id = {game.id: game for _, game in nominations}
+    votes = Counter(game.id for _, game in nominations)
+    ranked_games = sorted(votes, key=lambda game_id: (-votes[game_id], games_by_id[game_id].name.casefold()))
+    nomination_lines = [
+        f"**{games_by_id[game_id].name}** — {votes[game_id]} vote(s)"
+        for game_id in ranked_games[:20]
+    ]
     embed.add_field(
         name="Game nominations",
         value="\n".join(nomination_lines) or "No games have been nominated yet.",
         inline=False,
     )
-    if len(attendees) > 20 or len(nominations) > 10:
-        embed.set_footer(text=f"Showing {min(len(attendees), 20)} attendees and {min(len(nominations), 10)} nominations")
+    if len(attendees) > 20 or len(ranked_games) > 20:
+        embed.set_footer(text=f"Showing {min(len(attendees), 20)} attendees and {min(len(ranked_games), 20)} nominated games")
     return embed
 
 

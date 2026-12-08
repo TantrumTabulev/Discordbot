@@ -12,7 +12,6 @@ from discord.ext import commands
 from database import Game, normalize_name
 
 log = logging.getLogger(__name__)
-PAGE_SIZE = 8
 BULK_PAGE_SIZE = 25
 
 
@@ -22,8 +21,6 @@ def guild_id(interaction: discord.Interaction) -> int | None:
 
 def game_embed(game: Game, interested: bool = False) -> discord.Embed:
     embed = discord.Embed(title=game.name, url=game.url, description=game.description or "No description provided.", color=discord.Color.blurple())
-    embed.add_field(name="Genre", value=game.genre or "Not specified", inline=True)
-    embed.add_field(name="Platform", value=game.platform or "Not specified", inline=True)
     embed.add_field(name="Interested players", value=str(game.interested_count), inline=True)
     if game.max_players:
         embed.add_field(name="Maximum players", value=str(game.max_players), inline=True)
@@ -32,9 +29,9 @@ def game_embed(game: Game, interested: bool = False) -> discord.Embed:
 
 
 class GameDetailView(discord.ui.View):
-    def __init__(self, cog: "Games", game_id: int, owner_id: int):
+    def __init__(self, cog: "Games", game_id: int, owner_id: int, query: str | None = None):
         super().__init__(timeout=300)
-        self.cog, self.game_id, self.owner_id = cog, game_id, owner_id
+        self.cog, self.game_id, self.owner_id, self.query = cog, game_id, owner_id, query
 
     async def on_timeout(self) -> None:
         for item in self.children:
@@ -68,7 +65,7 @@ class GameDetailView(discord.ui.View):
         embed.add_field(name="Interested players", value=("\n".join(f"<@{uid}>" for uid in users[:20]) or "No one yet") + (f"\n…and {len(users)-20} more" if len(users) > 20 else ""), inline=False)
         self.interest.label = "Remove interest" if mine else "Register interest"
         self.interest.style = discord.ButtonStyle.secondary if mine else discord.ButtonStyle.success
-        await interaction.response.edit_message(embed=embed, view=self)
+        await interaction.response.edit_message(content=game.url, embed=embed, view=self)
 
     @discord.ui.button(label="Register interest", style=discord.ButtonStyle.success)
     async def interest(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -90,6 +87,17 @@ class GameDetailView(discord.ui.View):
     async def refresh_button(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self.refresh(interaction)
 
+    @discord.ui.button(label="Back to list", style=discord.ButtonStyle.secondary)
+    async def back_to_list(self, interaction: discord.Interaction, button: discord.ui.Button):
+        gid = guild_id(interaction)
+        if gid is None:
+            await interaction.response.send_message("This control only works in a server.", ephemeral=True)
+            return
+        total = await self.cog.bot.db.game_count(gid, self.query)
+        games = await self.cog.bot.db.list_games(gid, limit=-1, query=self.query)
+        view = GameListView(self.cog, self.owner_id, total, games, self.query)
+        await interaction.response.edit_message(content=None, embed=view.listing_embed(), view=view)
+
 
 class GameSelect(discord.ui.Select):
     def __init__(self, games: list[Game], cog: "Games", owner_id: int):
@@ -106,13 +114,11 @@ class GameSelect(discord.ui.Select):
 
 
 class GameListView(discord.ui.View):
-    def __init__(self, cog: "Games", owner_id: int, page: int, total: int, games: list[Game], query: str | None = None):
+    def __init__(self, cog: "Games", owner_id: int, total: int, games: list[Game], query: str | None = None):
         super().__init__(timeout=300)
-        self.cog, self.owner_id, self.page, self.total, self.query = cog, owner_id, page, total, query
+        self.cog, self.owner_id, self.total, self.games, self.query = cog, owner_id, total, games, query
         if games:
-            self.add_item(GameSelect(games, cog, owner_id))
-        self.previous.disabled = page <= 0
-        self.next.disabled = (page + 1) * PAGE_SIZE >= total
+            self.add_item(GameSelect(games[:25], cog, owner_id))
         self.bulk_interests.disabled = total == 0
 
     async def on_timeout(self) -> None:
@@ -129,11 +135,18 @@ class GameListView(discord.ui.View):
             return False
         return True
 
-    def listing_embed(self, games: list[Game]) -> discord.Embed:
+    def listing_embed(self) -> discord.Embed:
         title = "Game search" if self.query else "Game catalogue"
-        embed = discord.Embed(title=title, description="Choose a game below to see its details and player list.", color=discord.Color.blurple())
-        embed.add_field(name="Games", value="\n".join(f"**{g.name}** · {g.interested_count} interested" for g in games) or "No games found.", inline=False)
-        embed.set_footer(text=f"Page {self.page + 1} • {self.total} game(s)")
+        intro = "Choose a game below to see its details and player list."
+        if self.total > 25:
+            intro += " The selector contains the first 25 titles; use `/game search` or `/game info` autocomplete to open another title."
+        lines = "\n".join(f"**{game.name}** · {game.interested_count} interested" for game in self.games)
+        max_description = 4000 - len(intro) - 2
+        if len(lines) > max_description:
+            lines = lines[:max_description].rsplit("\n", 1)[0]
+            lines += f"\n…list shortened to fit Discord's message limit. Use `/game search` for other titles."
+        embed = discord.Embed(title=title, description=f"{intro}\n\n{lines or 'No games found.'}", color=discord.Color.blurple())
+        embed.set_footer(text=f"{self.total} game(s) in this catalogue")
         return embed
 
     async def show_game(self, interaction: discord.Interaction, game_id: int):
@@ -146,16 +159,7 @@ class GameListView(discord.ui.View):
         users = await self.cog.bot.db.interested_users(gid, game_id)
         embed = game_embed(game, mine)
         embed.add_field(name="Interested players", value=("\n".join(f"<@{uid}>" for uid in users[:20]) or "No one yet") + (f"\n…and {len(users)-20} more" if len(users) > 20 else ""), inline=False)
-        await interaction.response.edit_message(embed=embed, view=GameDetailView(self.cog, game_id, self.owner_id))
-
-    async def turn_page(self, interaction: discord.Interaction, page: int):
-        gid = guild_id(interaction)
-        if gid is None:
-            await interaction.response.send_message("This control only works in a server.", ephemeral=True)
-            return
-        games = await self.cog.bot.db.list_games(gid, PAGE_SIZE, page * PAGE_SIZE, self.query)
-        view = GameListView(self.cog, self.owner_id, page, self.total, games, self.query)
-        await interaction.response.edit_message(embed=view.listing_embed(games), view=view)
+        await interaction.response.edit_message(content=game.url, embed=embed, view=GameDetailView(self.cog, game_id, self.owner_id, self.query))
 
     @discord.ui.button(label="Bulk interests", style=discord.ButtonStyle.primary)
     async def bulk_interests(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -165,15 +169,6 @@ class GameListView(discord.ui.View):
             return
         view = await BulkInterestView.create(self.cog, interaction.user.id, gid, 0, self.query)
         await interaction.response.edit_message(embed=view.embed(), view=view)
-
-    @discord.ui.button(label="Previous", style=discord.ButtonStyle.secondary)
-    async def previous(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self.turn_page(interaction, max(0, self.page - 1))
-
-    @discord.ui.button(label="Next", style=discord.ButtonStyle.secondary)
-    async def next(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self.turn_page(interaction, self.page + 1)
-
 
 class BulkInterestSelect(discord.ui.Select):
     def __init__(self, view: "BulkInterestView"):
@@ -256,10 +251,10 @@ class BulkInterestView(discord.ui.View):
 
     @discord.ui.button(label="Back", style=discord.ButtonStyle.secondary)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button):
-        games = await self.cog.bot.db.list_games(self.guild_id, PAGE_SIZE, 0, self.query)
+        games = await self.cog.bot.db.list_games(self.guild_id, limit=-1, query=self.query)
         total = await self.cog.bot.db.game_count(self.guild_id, self.query)
-        view = GameListView(self.cog, self.owner_id, 0, total, games, self.query)
-        await interaction.response.edit_message(embed=view.listing_embed(games), view=view)
+        view = GameListView(self.cog, self.owner_id, total, games, self.query)
+        await interaction.response.edit_message(embed=view.listing_embed(), view=view)
 
     @discord.ui.button(label="Previous", style=discord.ButtonStyle.secondary)
     async def previous(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -331,9 +326,9 @@ class Games(commands.GroupCog, group_name="game", group_description="Browse game
             await interaction.response.send_message("Browse games from a server channel.", ephemeral=True)
             return
         total = await self.bot.db.game_count(gid, query)
-        games = await self.bot.db.list_games(gid, PAGE_SIZE, 0, query)
-        view = GameListView(self, interaction.user.id, 0, total, games, query)
-        await interaction.response.send_message(embed=view.listing_embed(games), view=view, ephemeral=True)
+        games = await self.bot.db.list_games(gid, limit=-1, query=query)
+        view = GameListView(self, interaction.user.id, total, games, query)
+        await interaction.response.send_message(embed=view.listing_embed(), view=view, ephemeral=True)
 
     @app_commands.command(name="info", description="Show details and interested players for a game")
     @app_commands.autocomplete(game_id=autocomplete_game)
@@ -382,7 +377,7 @@ class Games(commands.GroupCog, group_name="game", group_description="Browse game
         users = await self.bot.db.interested_users(gid, game_id)
         embed = game_embed(game, mine)
         embed.add_field(name="Interested players", value=("\n".join(f"<@{uid}>" for uid in users[:20]) or "No one yet") + (f"\n…and {len(users)-20} more" if len(users) > 20 else ""), inline=False)
-        await interaction.response.send_message(embed=embed, view=GameDetailView(self, game_id, interaction.user.id), ephemeral=True)
+        await interaction.response.send_message(content=game.url, embed=embed, view=GameDetailView(self, game_id, interaction.user.id), ephemeral=True)
 
     @app_commands.command(name="interests", description="List games you are interested in")
     async def interests(self, interaction: discord.Interaction):
