@@ -19,13 +19,13 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
     async def test_game_creation_maps_database_row_to_model_and_persists_url(self):
         game = await self.db.add_game(
             100, "Supreme Commander", 7,
-            description="Real-time strategy", url="https://example.com/game", max_players=8,
+            description="Real-time strategy", url="https://example.com/game",
         )
         self.assertIsNotNone(game)
         self.assertEqual(game.normalized_name, "supreme commander")
         self.assertEqual(game.url, "https://example.com/game")
         self.assertEqual(game.description, "Real-time strategy")
-        self.assertEqual(game.max_players, 8)
+        self.assertIsNone(game.max_players)
         self.assertEqual((await self.db.get_game(100, game.id)).url, "https://example.com/game")
         self.assertIsNone(await self.db.get_game(200, game.id))
         self.assertIsNone(await self.db.add_game(100, "supreme commander!", 8))
@@ -83,6 +83,55 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([game.id], [g.id for g in await self.db.user_games(100, 42)])
         self.assertEqual([game.id], [g.id for g in await self.db.list_games(100, query="rock")])
         self.assertEqual(0, await self.db.game_count(100, query="missing"))
+
+    async def test_lan_event_attendance_and_game_nominations(self):
+        factorio = await self.db.add_game(100, "Factorio", 7)
+        deep_rock = await self.db.add_game(100, "Deep Rock Galactic", 7)
+        unrelated = await self.db.add_game(100, "Portal 2", 7)
+        await self.db.set_interest(100, factorio.id, 42, True)
+        await self.db.set_interest(100, deep_rock.id, 42, True)
+
+        event = await self.db.create_lan_event(100, 7, "Saturday at 10:00", "Community hall")
+        self.assertEqual(event.id, (await self.db.get_lan_event(100, event.id)).id)
+        self.assertTrue(await self.db.register_lan_attendee(100, event.id, 42))
+        self.assertFalse(await self.db.register_lan_attendee(100, event.id, 42))
+        self.assertTrue(await self.db.is_lan_attendee(100, event.id, 42))
+        self.assertEqual([42], await self.db.lan_attendees(100, event.id))
+
+        self.assertEqual(2, await self.db.nominate_all_interests(100, event.id, 42))
+        self.assertEqual({factorio.id, deep_rock.id}, await self.db.lan_nomination_ids(100, event.id, 42))
+        await self.db.update_lan_nominations(
+            100, event.id, 42, [factorio.id, deep_rock.id, unrelated.id], {deep_rock.id, unrelated.id},
+        )
+        self.assertEqual({deep_rock.id, unrelated.id}, await self.db.lan_nomination_ids(100, event.id, 42))
+        self.assertEqual(1, (await self.db.get_lan_event(100, event.id)).attendee_count)
+        nominations = await self.db.lan_nominations(100, event.id)
+        self.assertEqual({deep_rock.id, unrelated.id}, {game.id for _, game in nominations})
+
+    async def test_curating_lan_nominations_starts_with_registered_interests(self):
+        game = await self.db.add_game(100, "Stardew Valley", 7)
+        await self.db.set_interest(100, game.id, 42, True)
+        event = await self.db.create_lan_event(100, 7, "Tomorrow", "At home")
+        await self.db.register_lan_attendee(100, event.id, 42)
+
+        await self.db.prepare_lan_nominations(100, event.id, 42)
+        self.assertEqual({game.id}, await self.db.lan_nomination_ids(100, event.id, 42))
+        await self.db.update_lan_nominations(100, event.id, 42, [game.id], set())
+        await self.db.prepare_lan_nominations(100, event.id, 42)
+        self.assertEqual(set(), await self.db.lan_nomination_ids(100, event.id, 42))
+
+    async def test_bulk_interest_selection_adds_and_removes_only_current_page(self):
+        factorio = await self.db.add_game(100, "Factorio", 7)
+        portal = await self.db.add_game(100, "Portal 2", 7)
+        stardew = await self.db.add_game(100, "Stardew Valley", 7)
+        await self.db.set_interest(100, stardew.id, 42, True)
+
+        added = await self.db.set_page_interests(100, 42, [factorio.id, portal.id], {factorio.id})
+        self.assertEqual([factorio.id], added)
+        self.assertEqual({factorio.id, stardew.id}, await self.db.interest_ids(100, 42, [factorio.id, portal.id, stardew.id]))
+        added_again = await self.db.set_page_interests(100, 42, [factorio.id, portal.id], {portal.id})
+        self.assertEqual([portal.id], added_again)
+        self.assertEqual({portal.id, stardew.id}, await self.db.interest_ids(100, 42, [factorio.id, portal.id, stardew.id]))
 
 
 if __name__ == "__main__":

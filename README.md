@@ -36,17 +36,28 @@ docker compose up --build -d
 
 The Compose file persists the SQLite database under `./data`.
 
+## LAN planning and activity logs
+
+Set `LAN_CHANNEL_ID` in `.env` to the text channel where LAN planning should happen. Use `/lan create` in that channel and provide the event time and place. The bot posts a persistent event message with attendance and details buttons. Attendees can nominate all of their registered game interests, curate nominations from the full game catalogue, or skip and return later. The event message's **Attend / manage nominations** button and `/lan nominate` both reopen nomination management. `/lan list` shows recent events.
+
+To log new games and added game interests, set `ACTIVITY_LOG_CHANNEL_ID` and `ACTIVITY_LOG_ENABLED=true`. Logging is disabled by default. Interest removals and LAN nominations are not sent to this log.
+
 ## Commands
 
-- `/game add` — add a game with an optional description, URL, and player limit.
+- `/game add` — add a game with an optional description and URL.
 - `/game browse` and `/game search` — browse a paginated catalogue or search titles.
 - `/game info` — show game details and interested members.
 - `/game interested` and `/game uninterested` — change your registration.
 - `/game interests` — list your registered games.
 - `/game players` — list members interested in a game.
+- `/game ping` — post a notification that mentions everyone registered as interested in a game.
 - `/game remove` — remove a game you created; administrators can remove any game.
+- `/lan create` — create an event in `LAN_CHANNEL_ID` with its time and place.
+- `/lan list` — list recent LAN events.
+- `/lan nominate` — reopen nomination management for an event you attend.
+- `/help` — explain the game registry and LAN workflows.
 
-Browse results and details are private to the person who opened them, with interactive game selection, paging, and interest controls. Game autocomplete is available for commands that select an existing title. Games with matching normalized titles are prevented; similar title suggestions are shown when adding. Existing databases are migrated in place to add the optional URL column.
+Browse results and details are private to the person who opened them, with interactive game selection, paging, interest controls, and a multi-select bulk interest view. Bulk selections are paginated because Discord select menus support up to 25 games each. Game autocomplete is available for commands that select an existing title. Games with matching normalized titles are prevented; similar title suggestions are shown when adding. Existing databases are migrated in place to add the optional URL column and LAN planning tables.
 
 ## Tests
 
@@ -56,4 +67,4 @@ python -m unittest discover -v
 
 ## Notes
 
-Each server has its own catalogue and player registrations. Removing a game also removes its interest records. The MVP does not schedule sessions, manage LAN events, send notifications, or fetch external game metadata.
+Each server has its own catalogue and player registrations. Removing a game also removes its interest records. LAN event times are stored as supplied by the creator; the bot does not parse time zones or send reminders. It does not fetch external game metadata.

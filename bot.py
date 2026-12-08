@@ -31,9 +31,34 @@ class GameRegistryBot(commands.Bot):
         except discord.HTTPException:
             log.exception("Could not send application command error response")
 
+    async def log_activity(self, guild_id: int, message: str) -> None:
+        if not self.config.activity_logging_enabled:
+            return
+        channel_id = self.config.activity_log_channel_id
+        if channel_id is None:
+            return
+        channel = self.get_channel(channel_id)
+        if channel is None:
+            try:
+                channel = await self.fetch_channel(channel_id)
+            except discord.HTTPException:
+                log.exception("Could not resolve configured activity log channel %s", channel_id)
+                return
+        try:
+            await channel.send(message, allowed_mentions=discord.AllowedMentions.none())
+        except (discord.HTTPException, AttributeError):
+            log.exception("Could not send activity log entry for guild %s", guild_id)
+
     async def setup_hook(self) -> None:
         await self.db.open()
         await self.load_extension("cogs.games")
+        await self.load_extension("cogs.lan")
+        await self.load_extension("cogs.help")
+        if self.config.activity_logging_enabled and self.config.activity_log_channel_id is None:
+            log.warning("Activity logging is enabled but ACTIVITY_LOG_CHANNEL_ID is not configured")
+        lan_cog = self.get_cog("LAN")
+        if lan_cog:
+            await lan_cog.restore_views()
         if self.config.guild_id:
             guild = discord.Object(id=self.config.guild_id)
             self.tree.copy_global_to(guild=guild)
